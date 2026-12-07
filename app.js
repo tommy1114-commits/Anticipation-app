@@ -1,5 +1,5 @@
 /* ===================================================
-   Anticipation App — Core Logic & Google Sheets Sync
+   Anticipation App — Core Logic, Responsive UX & Sync
    =================================================== */
 
 const STORAGE_KEYS = {
@@ -35,6 +35,13 @@ const MODULE_INFO = {
   }
 };
 
+const SORT_LABELS = {
+  updated: '最新更新',
+  rating: '評分高到低',
+  visitDate: '踩點日期',
+  name: '名稱排序'
+};
+
 const CUSTOM_LANDMARK_VALUE = '__custom__';
 
 const DEMO_ITEMS = [
@@ -54,6 +61,7 @@ const DEMO_ITEMS = [
     seating: '',
     quietness: 0,
     vibe: '',
+    activityStyle: '',
     reservation: 'no',
     dateFriendly: 'no',
     rating: 4.5,
@@ -79,6 +87,7 @@ const DEMO_ITEMS = [
     seating: '',
     quietness: 0,
     vibe: '',
+    activityStyle: '',
     reservation: 'yes',
     dateFriendly: 'yes',
     rating: 0,
@@ -104,6 +113,7 @@ const DEMO_ITEMS = [
     seating: '中',
     quietness: 4,
     vibe: '',
+    activityStyle: '',
     reservation: 'no',
     dateFriendly: 'yes',
     rating: 4.5,
@@ -129,6 +139,7 @@ const DEMO_ITEMS = [
     seating: '不確定',
     quietness: 4,
     vibe: '',
+    activityStyle: '',
     reservation: 'depends',
     dateFriendly: 'yes',
     rating: 0,
@@ -154,6 +165,7 @@ const DEMO_ITEMS = [
     seating: '',
     quietness: 0,
     vibe: '週末下午 · 雨天備案',
+    activityStyle: '',
     reservation: 'no',
     dateFriendly: 'yes',
     rating: 0,
@@ -179,6 +191,7 @@ const DEMO_ITEMS = [
     seating: '',
     quietness: 0,
     vibe: '傍晚 5 點 · 吹風看夕陽',
+    activityStyle: '',
     reservation: 'no',
     dateFriendly: 'yes',
     rating: 5,
@@ -253,7 +266,7 @@ const state = {
     lastSyncedAt: ''
   },
   view: 'home', // 'home' | 'module'
-  activeModule: 'food', // 'food' | 'cafe' | 'wander'
+  activeModule: 'food', // 'food' | 'cafe' | 'wander' | 'experience'
   filters: {
     status: 'all', // 'all' | 'wish' | 'done'
     search: '',
@@ -279,6 +292,146 @@ const state = {
   ideasFilter: 'all', // 'all' | 'static' | 'active'
   syncing: false
 };
+
+/* ----- Accessible Modal & Focus Trap Stack ----- */
+const modalStack = [];
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  const selector = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    'summary',
+    '[tabindex]:not([tabindex="-1"])'
+  ].join(',');
+
+  return Array.from(container.querySelectorAll(selector)).filter(el => {
+    if (el.offsetParent === null) return false;
+    const style = window.getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  });
+}
+
+function pushModal(el, { focusEl = null, onClose = null, toggleClass = null } = {}) {
+  const returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+  if (toggleClass) {
+    el.classList.add(toggleClass);
+  } else {
+    el.classList.remove('hidden');
+  }
+  document.body.classList.add('modal-open');
+
+  // Avoid duplicates
+  const idx = modalStack.findIndex(m => m.el === el);
+  if (idx !== -1) modalStack.splice(idx, 1);
+  modalStack.push({ el, returnFocusTo, onClose, toggleClass });
+
+  requestAnimationFrame(() => {
+    const target = focusEl && focusEl.offsetParent !== null
+      ? focusEl
+      : getFocusableElements(el)[0];
+    if (target) target.focus();
+  });
+}
+
+function popModal(el) {
+  const idx = modalStack.findIndex(m => m.el === el);
+  let entry = null;
+  if (idx !== -1) {
+    entry = modalStack.splice(idx, 1)[0];
+  }
+
+  if (entry && entry.toggleClass) {
+    el.classList.remove(entry.toggleClass);
+  } else if (el.classList.contains('filter-sheet-open')) {
+    el.classList.remove('filter-sheet-open');
+  } else {
+    el.classList.add('hidden');
+  }
+
+  if (modalStack.length === 0) {
+    document.body.classList.remove('modal-open');
+  }
+
+  if (entry && typeof entry.onClose === 'function') {
+    entry.onClose();
+  }
+
+  if (entry && entry.returnFocusTo && document.contains(entry.returnFocusTo)) {
+    requestAnimationFrame(() => {
+      try {
+        entry.returnFocusTo.focus();
+      } catch (_) {}
+    });
+  }
+}
+
+function handleModalKeydown(e) {
+  if (modalStack.length === 0) return;
+  const top = modalStack[modalStack.length - 1];
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    popModal(top.el);
+    return;
+  }
+
+  if (e.key === 'Tab') {
+    const focusables = getFocusableElements(top.el);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+
+    if (e.shiftKey) {
+      if (document.activeElement === first || !top.el.contains(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else {
+      if (document.activeElement === last || !top.el.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  }
+}
+
+/* ----- Visual Viewport / Mobile Keyboard Adaptation ----- */
+function scrollFieldIntoModalView(target) {
+  if (!target || !(target instanceof HTMLElement)) return;
+  const scroller = target.closest('.modal-body');
+  if (!scroller) return;
+  const sRect = scroller.getBoundingClientRect();
+  const tRect = target.getBoundingClientRect();
+  const pad = 16;
+  if (tRect.bottom > sRect.bottom - pad) {
+    scroller.scrollTop += (tRect.bottom - sRect.bottom) + pad;
+  } else if (tRect.top < sRect.top + pad) {
+    scroller.scrollTop -= (sRect.top - tRect.top) + pad;
+  }
+}
+
+function syncVisualViewport() {
+  if (window.visualViewport) {
+    document.documentElement.style.setProperty('--vvh', `${window.visualViewport.height}px`);
+  } else {
+    document.documentElement.style.setProperty('--vvh', `${window.innerHeight}px`);
+  }
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.modal-body')) {
+    scrollFieldIntoModalView(document.activeElement);
+  }
+  // If resized to desktop while mobile filter sheet is open, close sheet cleanly
+  if (window.innerWidth >= 1024) {
+    const filterPanel = document.getElementById('filter-controls-panel');
+    if (filterPanel && filterPanel.classList.contains('filter-sheet-open')) {
+      popModal(filterPanel);
+    }
+  }
+}
 
 /* ----- Utilities ----- */
 function generateId() {
@@ -369,11 +522,11 @@ function applyTheme(themeName) {
   const valid = ['theme-cream', 'theme-night', 'theme-minimal'];
   const chosen = valid.includes(themeName) ? themeName : 'theme-cream';
   state.settings.theme = chosen;
-  document.body.className = chosen;
+  document.body.className = chosen + (modalStack.length > 0 ? ' modal-open' : '');
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.content = chosen === 'theme-night' ? '#11141c' : chosen === 'theme-minimal' ? '#0f172a' : '#2d2620';
+    metaTheme.content = chosen === 'theme-night' ? '#10131b' : chosen === 'theme-minimal' ? '#0f172a' : '#2d2620';
   }
 
   document.querySelectorAll('[data-set-theme]').forEach(btn => {
@@ -384,22 +537,28 @@ function applyTheme(themeName) {
 
 /* ----- Google Sheets Cloud Sync (Apps Script Web App) ----- */
 function updateSyncIndicator(status, labelText) {
-  const dot = document.getElementById('sync-dot');
-  const label = document.getElementById('sync-label');
-  dot.className = 'sync-dot';
-  if (status === 'syncing') {
-    dot.classList.add('dot-syncing');
-    label.textContent = labelText || '同步中…';
-  } else if (status === 'synced') {
-    dot.classList.add('dot-synced');
-    label.textContent = labelText || '已同步';
-  } else if (status === 'error') {
-    dot.classList.add('dot-error');
-    label.textContent = labelText || '同步失敗';
-  } else {
-    dot.classList.add('dot-local');
-    label.textContent = labelText || '本機儲存';
-  }
+  const targets = [
+    { dot: document.getElementById('sync-dot'), label: document.getElementById('sync-label') },
+    { dot: document.getElementById('sidebar-sync-dot'), label: document.getElementById('sidebar-sync-label') }
+  ];
+
+  targets.forEach(({ dot, label }) => {
+    if (!dot || !label) return;
+    dot.className = 'sync-dot';
+    if (status === 'syncing') {
+      dot.classList.add('dot-syncing');
+      label.textContent = labelText || '同步中…';
+    } else if (status === 'synced') {
+      dot.classList.add('dot-synced');
+      label.textContent = labelText || '已同步';
+    } else if (status === 'error') {
+      dot.classList.add('dot-error');
+      label.textContent = labelText || '同步失敗';
+    } else {
+      dot.classList.add('dot-local');
+      label.textContent = labelText || '本機儲存';
+    }
+  });
 }
 
 function setSettingsSyncMessage(text, type) {
@@ -420,7 +579,6 @@ async function syncWithCloud({ silent = false } = {}) {
   updateSyncIndicator('syncing', '同步中…');
 
   try {
-    // Use text/plain to avoid CORS preflight with Google Apps Script Web Apps
     const res = await fetch(url, {
       method: 'POST',
       redirect: 'follow',
@@ -526,54 +684,85 @@ function normalizeItem(raw) {
 }
 
 /* ----- Navigation ----- */
+function updateNavActiveState(activeKey) {
+  document.querySelectorAll('.bottom-nav .nav-item[data-nav]').forEach(btn => {
+    const isActive = btn.dataset.nav === activeKey;
+    btn.classList.toggle('nav-active', isActive);
+    btn.setAttribute('aria-current', isActive ? 'page' : 'false');
+  });
+
+  document.querySelectorAll('.desktop-sidebar .sidebar-nav-item[data-nav]').forEach(btn => {
+    const isActive = btn.dataset.nav === activeKey;
+    btn.classList.toggle('sidebar-nav-active', isActive);
+    btn.setAttribute('aria-current', isActive ? 'page' : 'false');
+  });
+}
+
+function updateSidebarCounts() {
+  const setCount = (id, n) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = n;
+  };
+  setCount('sidebar-count-all', state.items.length);
+  setCount('sidebar-count-food', state.items.filter(i => i.type === 'food').length);
+  setCount('sidebar-count-cafe', state.items.filter(i => i.type === 'cafe').length);
+  setCount('sidebar-count-wander', state.items.filter(i => i.type === 'wander').length);
+  setCount('sidebar-count-experience', state.items.filter(i => i.type === 'experience').length);
+}
+
 function navigateToHome() {
   state.view = 'home';
   document.getElementById('view-home').classList.remove('hidden');
   document.getElementById('view-module').classList.add('hidden');
-  document.getElementById('btn-back').classList.add('hidden');
   document.getElementById('top-subtitle').textContent = '2027 LIFE PLAYBOOK';
   document.getElementById('top-title').textContent = 'Anticipation';
-  updateBottomNav('home');
+  document.getElementById('btn-top-ideas').classList.add('hidden');
+
+  updateNavActiveState('home');
   renderHome();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-function navigateToModule(moduleType, presetFilter = {}) {
-  state.view = 'module';
-  state.activeModule = moduleType;
-  state.filters.status = presetFilter.status || 'all';
-  state.filters.dateOnly = Boolean(presetFilter.dateOnly);
+function resetModuleFilters({ keepStatus = false } = {}) {
+  if (!keepStatus) state.filters.status = 'all';
+  state.filters.search = '';
+  state.filters.sort = 'updated';
+  state.filters.area = '';
+  state.filters.landmark = '';
+  state.filters.dateOnly = false;
   state.filters.noReserveOnly = false;
   state.filters.reserveOnly = false;
   state.filters.quietOnly = false;
   state.filters.manySeatsOnly = false;
   state.filters.activityStyleFilter = '';
-  state.filters.area = '';
-  state.filters.landmark = '';
-  state.filters.search = '';
   document.getElementById('search-input').value = '';
+  document.getElementById('sort-select').value = 'updated';
+}
+
+function navigateToModule(moduleType, presetFilter = {}) {
+  state.view = 'module';
+  state.activeModule = moduleType;
+  resetModuleFilters();
+  if (presetFilter.status) state.filters.status = presetFilter.status;
+  if (presetFilter.dateOnly) state.filters.dateOnly = true;
 
   document.getElementById('view-home').classList.add('hidden');
   document.getElementById('view-module').classList.remove('hidden');
-  document.getElementById('btn-back').classList.remove('hidden');
 
   const info = MODULE_INFO[moduleType];
-  document.getElementById('top-subtitle').textContent = 'ANTICIPATION MODULE';
+  document.getElementById('top-subtitle').textContent = 'POCKET LIST';
   document.getElementById('top-title').textContent = `${info.icon} ${info.label}`;
+  document.getElementById('btn-top-ideas').classList.toggle('hidden', moduleType !== 'experience');
 
-  updateBottomNav(moduleType);
+  updateNavActiveState(moduleType);
   renderModuleView();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-function updateBottomNav(activeKey) {
-  document.querySelectorAll('.bottom-nav .nav-item[data-nav]').forEach(btn => {
-    btn.classList.toggle('nav-active', btn.dataset.nav === activeKey);
-  });
-}
-
 /* ----- Rendering: Home ----- */
 function renderHome() {
+  updateSidebarCounts();
+
   const wishCount = state.items.filter(i => i.status === 'wish').length;
   const doneCount = state.items.filter(i => i.status === 'done').length;
   const dateCount = state.items.filter(i => i.dateFriendly === 'yes').length;
@@ -605,7 +794,7 @@ function renderHome() {
       <div class="empty-state">
         <div class="empty-icon">✨</div>
         <div class="empty-title">開始建立你的 2027 口袋地圖</div>
-        <div class="empty-desc">先存幾間想去的餐廳、適合約會的咖啡廳，或是週末想晃晃的地方吧！</div>
+        <div class="empty-desc">先存幾間想去的餐廳、適合約會的咖啡廳，或挑幾個期待的生活體驗吧！</div>
         <div class="empty-actions">
           <button type="button" class="primary-btn" id="btn-empty-first-add">＋ 新增第一筆紀錄</button>
           <button type="button" class="secondary-btn" id="btn-empty-demo">先載入示範資料看看</button>
@@ -619,42 +808,119 @@ function renderHome() {
 
   const recent = [...state.items]
     .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-    .slice(0, 5);
+    .slice(0, 6);
 
   recentContainer.innerHTML = recent.map(item => renderPlaceCardHTML(item, { showTypeBadge: true })).join('');
   bindCardEvents(recentContainer);
 }
 
-/* ----- Rendering: Module View ----- */
+/* ----- Rendering: Module View & Active Filters ----- */
+function getActiveFilterDescriptors() {
+  const list = [];
+  if (state.filters.search.trim()) {
+    list.push({
+      label: `搜尋：${state.filters.search.trim()}`,
+      inSheet: false,
+      clear: () => {
+        state.filters.search = '';
+        document.getElementById('search-input').value = '';
+      }
+    });
+  }
+  if (state.filters.sort !== 'updated') {
+    list.push({
+      label: `排序：${SORT_LABELS[state.filters.sort] || state.filters.sort}`,
+      inSheet: true,
+      clear: () => {
+        state.filters.sort = 'updated';
+        document.getElementById('sort-select').value = 'updated';
+      }
+    });
+  }
+  if (state.filters.area) {
+    list.push({
+      label: `📍 ${state.filters.area}`,
+      inSheet: true,
+      clear: () => { state.filters.area = ''; }
+    });
+  }
+  if (state.filters.landmark) {
+    list.push({
+      label: `🚇 ${state.filters.landmark}`,
+      inSheet: true,
+      clear: () => { state.filters.landmark = ''; }
+    });
+  }
+  if (state.activeModule === 'experience' && state.filters.activityStyleFilter) {
+    list.push({
+      label: state.filters.activityStyleFilter === 'static' ? '🎨 靜態' : '⚡ 動態',
+      inSheet: true,
+      clear: () => { state.filters.activityStyleFilter = ''; }
+    });
+  }
+  if (state.filters.dateOnly) {
+    list.push({
+      label: '💘 適合約會',
+      inSheet: true,
+      clear: () => { state.filters.dateOnly = false; }
+    });
+  }
+  if (state.filters.noReserveOnly) {
+    list.push({
+      label: '🚶 免預約',
+      inSheet: true,
+      clear: () => { state.filters.noReserveOnly = false; }
+    });
+  }
+  if (state.filters.reserveOnly) {
+    list.push({
+      label: '📅 需預約',
+      inSheet: true,
+      clear: () => { state.filters.reserveOnly = false; }
+    });
+  }
+  if (state.activeModule === 'cafe' && state.filters.quietOnly) {
+    list.push({
+      label: '🤫 安靜 4+',
+      inSheet: true,
+      clear: () => { state.filters.quietOnly = false; }
+    });
+  }
+  if (state.activeModule === 'cafe' && state.filters.manySeatsOnly) {
+    list.push({
+      label: '🪑 座位多',
+      inSheet: true,
+      clear: () => { state.filters.manySeatsOnly = false; }
+    });
+  }
+  return list;
+}
+
 function renderModuleView() {
-  // Update top title & segmented tabs
+  updateSidebarCounts();
+
   const info = MODULE_INFO[state.activeModule];
   document.getElementById('top-title').textContent = `${info.icon} ${info.label}`;
-
-  document.querySelectorAll('.seg-tab').forEach(tab => {
-    tab.classList.toggle('seg-active', tab.dataset.tabModule === state.activeModule);
-  });
+  document.getElementById('btn-module-ideas').classList.toggle('hidden', state.activeModule !== 'experience');
+  document.getElementById('btn-top-ideas').classList.toggle('hidden', state.activeModule !== 'experience');
 
   document.querySelectorAll('[data-status]').forEach(chip => {
     chip.classList.toggle('chip-active', chip.dataset.status === state.filters.status);
   });
 
-  // Show "找點靈感" button in 生活體驗 module
-  document.getElementById('btn-module-ideas').classList.toggle('hidden', state.activeModule !== 'experience');
-
   // Render module-specific extra filter chips
   const extraContainer = document.getElementById('extra-filters');
   const chips = [];
   if (state.activeModule === 'experience') {
-    chips.push(`<button class="chip ${state.filters.activityStyleFilter === 'static' ? 'chip-active' : ''}" data-style-filter="static">🎨 靜態</button>`);
-    chips.push(`<button class="chip ${state.filters.activityStyleFilter === 'active' ? 'chip-active' : ''}" data-style-filter="active">⚡ 動態</button>`);
+    chips.push(`<button type="button" class="chip ${state.filters.activityStyleFilter === 'static' ? 'chip-active' : ''}" data-style-filter="static">🎨 靜態</button>`);
+    chips.push(`<button type="button" class="chip ${state.filters.activityStyleFilter === 'active' ? 'chip-active' : ''}" data-style-filter="active">⚡ 動態</button>`);
   }
-  chips.push(`<button class="chip ${state.filters.dateOnly ? 'chip-active' : ''}" data-extra="dateOnly">💘 適合約會</button>`);
-  chips.push(`<button class="chip ${state.filters.noReserveOnly ? 'chip-active' : ''}" data-extra="noReserveOnly">🚶 免預約</button>`);
-  chips.push(`<button class="chip ${state.filters.reserveOnly ? 'chip-active' : ''}" data-extra="reserveOnly">📅 需預約</button>`);
+  chips.push(`<button type="button" class="chip ${state.filters.dateOnly ? 'chip-active' : ''}" data-extra="dateOnly">💘 適合約會</button>`);
+  chips.push(`<button type="button" class="chip ${state.filters.noReserveOnly ? 'chip-active' : ''}" data-extra="noReserveOnly">🚶 免預約</button>`);
+  chips.push(`<button type="button" class="chip ${state.filters.reserveOnly ? 'chip-active' : ''}" data-extra="reserveOnly">📅 需預約</button>`);
   if (state.activeModule === 'cafe') {
-    chips.push(`<button class="chip ${state.filters.quietOnly ? 'chip-active' : ''}" data-extra="quietOnly">🤫 安靜 4+</button>`);
-    chips.push(`<button class="chip ${state.filters.manySeatsOnly ? 'chip-active' : ''}" data-extra="manySeatsOnly">🪑 座位多</button>`);
+    chips.push(`<button type="button" class="chip ${state.filters.quietOnly ? 'chip-active' : ''}" data-extra="quietOnly">🤫 安靜 4+</button>`);
+    chips.push(`<button type="button" class="chip ${state.filters.manySeatsOnly ? 'chip-active' : ''}" data-extra="manySeatsOnly">🪑 座位多</button>`);
   }
   extraContainer.innerHTML = chips.join('');
   extraContainer.querySelectorAll('[data-extra]').forEach(btn => {
@@ -674,9 +940,10 @@ function renderModuleView() {
     });
   });
 
-  // Populate dynamic area & landmark filter dropdowns for current module
+  // Populate dynamic area & landmark filter dropdowns
   const modItems = state.items.filter(i => i.type === state.activeModule);
   populateModuleFilterDropdowns(modItems);
+  document.getElementById('sort-select').value = state.filters.sort;
 
   // Filter items
   const q = state.filters.search.trim().toLowerCase();
@@ -717,15 +984,58 @@ function renderModuleView() {
     return new Date(b.updatedAt) - new Date(a.updatedAt);
   });
 
-  document.getElementById('module-result-count').textContent = `共 ${list.length} 筆`;
+  // Update counts, filter button badge, and active filter chips
+  const descriptors = getActiveFilterDescriptors();
+  const sheetFilterCount = descriptors.filter(d => d.inSheet).length;
+  const hasAnyFilter = descriptors.length > 0 || state.filters.status !== 'all';
 
+  const filterBtn = document.getElementById('btn-open-filters');
+  const filterBadge = document.getElementById('filter-count-badge');
+  filterBtn.classList.toggle('has-active-filters', sheetFilterCount > 0);
+  filterBadge.classList.toggle('hidden', sheetFilterCount === 0);
+  filterBadge.textContent = sheetFilterCount;
+
+  document.getElementById('module-result-count').textContent =
+    modItems.length === list.length
+      ? `共 ${list.length} 筆`
+      : `顯示 ${list.length} / 共 ${modItems.length} 筆`;
+
+  document.getElementById('btn-sheet-apply-filters').textContent = `查看結果（${list.length} 筆）`;
+
+  const clearAllBtn = document.getElementById('btn-clear-all-filters');
+  clearAllBtn.classList.toggle('hidden', !hasAnyFilter);
+
+  const activeChipsEl = document.getElementById('active-filter-chips');
+  if (descriptors.length > 0) {
+    activeChipsEl.classList.remove('hidden');
+    activeChipsEl.innerHTML = descriptors.map((d, idx) => `
+      <button type="button" class="active-filter-chip" data-remove-filter="${idx}" aria-label="移除篩選：${escapeHtml(d.label)}">
+        <span>${escapeHtml(d.label)}</span>
+        <span class="active-chip-x" aria-hidden="true">×</span>
+      </button>
+    `).join('');
+    activeChipsEl.querySelectorAll('[data-remove-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.removeFilter);
+        if (descriptors[i]) {
+          descriptors[i].clear();
+          renderModuleView();
+        }
+      });
+    });
+  } else {
+    activeChipsEl.classList.add('hidden');
+    activeChipsEl.innerHTML = '';
+  }
+
+  // Render cards or distinct empty state
   const listEl = document.getElementById('module-card-list');
-  if (list.length === 0) {
+  if (modItems.length === 0) {
     listEl.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">${info.icon}</div>
-        <div class="empty-title">這個分類目前沒有符合條件的紀錄</div>
-        <div class="empty-desc">試著調整上方篩選條件，或直接記一筆新的${info.label}！</div>
+        <div class="empty-title">還沒有任何${info.label}紀錄</div>
+        <div class="empty-desc">先存幾筆想去的口袋名單，或記錄最近去過的好地方！</div>
         <div class="empty-actions">
           ${state.activeModule === 'experience' ? '<button type="button" class="secondary-btn" id="btn-empty-ideas">💡 找點靈感</button>' : ''}
           <button type="button" class="primary-btn" id="btn-empty-mod-add">＋ 新增${info.label}</button>
@@ -734,6 +1044,28 @@ function renderModuleView() {
     `;
     const emptyIdeasBtn = document.getElementById('btn-empty-ideas');
     if (emptyIdeasBtn) emptyIdeasBtn.addEventListener('click', openIdeasModal);
+    document.getElementById('btn-empty-mod-add').addEventListener('click', () => {
+      openEntryModal({ type: state.activeModule, status: 'wish' });
+    });
+    return;
+  }
+
+  if (list.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🔍</div>
+        <div class="empty-title">找不到符合條件的${info.label}</div>
+        <div class="empty-desc">可以清除篩選條件或換個關鍵字再試試看。</div>
+        <div class="empty-actions">
+          <button type="button" class="secondary-btn" id="btn-empty-reset">清除全部篩選</button>
+          <button type="button" class="primary-btn" id="btn-empty-mod-add">＋ 新增${info.label}</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-empty-reset').addEventListener('click', () => {
+      resetModuleFilters();
+      renderModuleView();
+    });
     document.getElementById('btn-empty-mod-add').addEventListener('click', () => {
       openEntryModal({ type: state.activeModule, status: state.filters.status === 'wish' ? 'wish' : 'done' });
     });
@@ -976,12 +1308,30 @@ function populateModuleFilterDropdowns(modItems) {
   if (!landmarkSelect.value) state.filters.landmark = '';
 }
 
+/* ----- Mobile Filter Sheet Open/Close ----- */
+function openFilterSheet() {
+  const panel = document.getElementById('filter-controls-panel');
+  const trigger = document.getElementById('btn-open-filters');
+  trigger.setAttribute('aria-expanded', 'true');
+  pushModal(panel, {
+    toggleClass: 'filter-sheet-open',
+    focusEl: document.getElementById('sort-select'),
+    onClose: () => trigger.setAttribute('aria-expanded', 'false')
+  });
+}
+
+function closeFilterSheet() {
+  const panel = document.getElementById('filter-controls-panel');
+  popModal(panel);
+}
+
 /* ----- Add / Edit / Check-in Modal ----- */
 function openEntryModal({ item = null, type = null, status = null, forceCheckin = false } = {}) {
   const modal = document.getElementById('modal-entry');
   const title = document.getElementById('modal-entry-title');
   const deleteBtn = document.getElementById('btn-entry-delete');
   const hint = document.getElementById('address-parsed-hint');
+  const formBody = document.getElementById('entry-form');
 
   if (item) {
     title.textContent = forceCheckin ? '踩點打卡！補上評價' : '編輯紀錄';
@@ -1019,7 +1369,7 @@ function openEntryModal({ item = null, type = null, status = null, forceCheckin 
   } else {
     title.textContent = '新增一筆紀錄';
     deleteBtn.classList.add('hidden');
-    document.getElementById('entry-form').reset();
+    formBody.reset();
     document.getElementById('field-id').value = '';
     document.getElementById('field-address').value = '';
     document.getElementById('field-city').value = '';
@@ -1039,55 +1389,50 @@ function openEntryModal({ item = null, type = null, status = null, forceCheckin 
   }
 
   syncFormUI();
-  modal.classList.remove('hidden');
-  document.body.classList.add('modal-open');
-  setTimeout(() => document.getElementById('field-name').focus(), 50);
+  formBody.scrollTop = 0;
+
+  const initialFocus = forceCheckin
+    ? document.getElementById('field-rating')
+    : document.getElementById('field-name');
+
+  pushModal(modal, { focusEl: initialFocus });
 }
 
 function closeEntryModal() {
-  document.getElementById('modal-entry').classList.add('hidden');
-  document.body.classList.remove('modal-open');
+  popModal(document.getElementById('modal-entry'));
 }
 
 function syncFormUI() {
-  // Status toggle
   document.querySelectorAll('[data-form-status]').forEach(btn => {
     btn.classList.toggle('toggle-btn-active', btn.dataset.formStatus === state.form.status);
   });
 
-  // Type toggle
   document.querySelectorAll('[data-form-type]').forEach(btn => {
     btn.classList.toggle('toggle-btn-active', btn.dataset.formType === state.form.type);
   });
 
-  // Dynamic placeholders per module (food / cafe / wander)
   const modMeta = MODULE_INFO[state.form.type] || MODULE_INFO.food;
   document.getElementById('field-name').placeholder = modMeta.namePlaceholder;
   document.getElementById('field-address').placeholder = modMeta.addressPlaceholder;
 
-  // Module-specific field groups
   document.getElementById('group-food').classList.toggle('hidden', state.form.type !== 'food');
   document.getElementById('group-cafe').classList.toggle('hidden', state.form.type !== 'cafe');
   document.getElementById('group-wander').classList.toggle('hidden', state.form.type !== 'wander');
   document.getElementById('group-experience').classList.toggle('hidden', state.form.type !== 'experience');
 
-  // Experience activity style toggle
   document.querySelectorAll('[data-activity-style]').forEach(btn => {
     btn.classList.toggle('toggle-btn-active', btn.dataset.activityStyle === state.form.activityStyle);
   });
 
-  // Seating selector
   document.querySelectorAll('#selector-seating .sel-pill').forEach(btn => {
     btn.classList.toggle('sel-active', btn.dataset.val === state.form.seating);
   });
 
-  // Quietness selector
   document.querySelectorAll('#selector-quietness .sel-pill').forEach(btn => {
     btn.classList.toggle('sel-active', Number(btn.dataset.val) === Number(state.form.quietness));
   });
   document.getElementById('quiet-readout').textContent = `${state.form.quietness} / 5`;
 
-  // Reservation toggle
   document.querySelectorAll('[data-reservation]').forEach(btn => {
     const val = btn.dataset.reservation;
     btn.classList.remove('toggle-btn-active', 'toggle-reserve-active');
@@ -1096,7 +1441,6 @@ function syncFormUI() {
     }
   });
 
-  // Date friendly toggle
   document.querySelectorAll('[data-date-friendly]').forEach(btn => {
     const val = btn.dataset.dateFriendly;
     btn.classList.remove('toggle-btn-active', 'toggle-date-active');
@@ -1105,7 +1449,6 @@ function syncFormUI() {
     }
   });
 
-  // Visited meta fields
   const isDone = state.form.status === 'done';
   document.getElementById('group-visited-meta').classList.toggle('hidden', !isDone);
   document.getElementById('label-notes').textContent = isDone ? '心得與評價備註' : '為什麼想去 / 筆記';
@@ -1114,9 +1457,12 @@ function syncFormUI() {
 
 function handleEntrySubmit(e) {
   e.preventDefault();
-  const name = document.getElementById('field-name').value.trim();
+  const nameInput = document.getElementById('field-name');
+  const name = nameInput.value.trim();
   if (!name) {
-    showToast('請輸入名稱');
+    showToast('請先輸入名稱');
+    nameInput.focus();
+    nameInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
     return;
   }
 
@@ -1203,13 +1549,13 @@ function openIdeasModal() {
     btn.classList.toggle('chip-active', btn.dataset.ideaFilter === 'all');
   });
   renderIdeasList();
-  document.getElementById('modal-ideas').classList.remove('hidden');
-  document.body.classList.add('modal-open');
+  pushModal(document.getElementById('modal-ideas'), {
+    focusEl: document.getElementById('btn-ideas-close')
+  });
 }
 
 function closeIdeasModal() {
-  document.getElementById('modal-ideas').classList.add('hidden');
-  document.body.classList.remove('modal-open');
+  popModal(document.getElementById('modal-ideas'));
 }
 
 function renderIdeasList() {
@@ -1287,13 +1633,13 @@ function openSettingsModal() {
   } else {
     setSettingsSyncMessage('尚未設定雲端同步，目前資料儲存在此裝置瀏覽器。', '');
   }
-  document.getElementById('modal-settings').classList.remove('hidden');
-  document.body.classList.add('modal-open');
+  pushModal(document.getElementById('modal-settings'), {
+    focusEl: document.getElementById('btn-settings-close')
+  });
 }
 
 function closeSettingsModal() {
-  document.getElementById('modal-settings').classList.add('hidden');
-  document.body.classList.remove('modal-open');
+  popModal(document.getElementById('modal-settings'));
 }
 
 function loadDemoData() {
@@ -1353,22 +1699,32 @@ function importJsonBackup(file) {
 
 /* ----- Bind All Event Listeners ----- */
 function initEvents() {
-  // Top bar
-  document.getElementById('btn-back').addEventListener('click', navigateToHome);
-  document.getElementById('btn-top-add').addEventListener('click', () => {
+  // Quick Add entry points (Mobile FAB, Desktop Sidebar, Home button)
+  const triggerQuickAdd = () => {
     openEntryModal({
       type: state.view === 'module' ? state.activeModule : 'food',
       status: 'wish'
     });
-  });
+  };
+  document.getElementById('btn-fab-add').addEventListener('click', triggerQuickAdd);
+  document.getElementById('btn-sidebar-add').addEventListener('click', triggerQuickAdd);
+  document.getElementById('btn-home-add').addEventListener('click', triggerQuickAdd);
+
+  // Settings & Sync triggers (Mobile Header + Desktop Sidebar)
+  const triggerSyncClick = () => {
+    if (state.settings.syncUrl) syncWithCloud();
+    else openSettingsModal();
+  };
   document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
-  document.getElementById('btn-sync-pill').addEventListener('click', () => {
-    if (state.settings.syncUrl) {
-      syncWithCloud();
-    } else {
-      openSettingsModal();
-    }
-  });
+  document.getElementById('btn-sidebar-settings').addEventListener('click', openSettingsModal);
+  document.getElementById('btn-sync-pill').addEventListener('click', triggerSyncClick);
+  document.getElementById('btn-sidebar-sync').addEventListener('click', triggerSyncClick);
+
+  // Ideas modal triggers
+  document.getElementById('btn-home-ideas').addEventListener('click', openIdeasModal);
+  document.getElementById('btn-sidebar-ideas').addEventListener('click', openIdeasModal);
+  document.getElementById('btn-top-ideas').addEventListener('click', openIdeasModal);
+  document.getElementById('btn-module-ideas').addEventListener('click', openIdeasModal);
 
   // Home stats quick jump
   document.querySelectorAll('.stat-card').forEach(card => {
@@ -1384,16 +1740,18 @@ function initEvents() {
   document.querySelectorAll('[data-open-module]').forEach(btn => {
     btn.addEventListener('click', () => navigateToModule(btn.dataset.openModule));
   });
-
-  document.getElementById('btn-home-add').addEventListener('click', () => openEntryModal({ status: 'wish' }));
-  document.getElementById('btn-home-ideas').addEventListener('click', openIdeasModal);
   document.getElementById('btn-load-demo').addEventListener('click', loadDemoData);
 
-  // Module view tabs & controls
-  document.querySelectorAll('.seg-tab').forEach(tab => {
-    tab.addEventListener('click', () => navigateToModule(tab.dataset.tabModule));
+  // Navigation (Bottom nav + Desktop sidebar)
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.nav;
+      if (target === 'home') navigateToHome();
+      else navigateToModule(target);
+    });
   });
 
+  // Module filters & search
   document.querySelectorAll('[data-status]').forEach(chip => {
     chip.addEventListener('click', () => {
       state.filters.status = chip.dataset.status;
@@ -1419,6 +1777,25 @@ function initEvents() {
   document.getElementById('filter-landmark').addEventListener('change', e => {
     state.filters.landmark = e.target.value;
     renderModuleView();
+  });
+
+  document.getElementById('btn-clear-all-filters').addEventListener('click', () => {
+    resetModuleFilters();
+    renderModuleView();
+  });
+
+  // Mobile Filter Sheet controls
+  document.getElementById('btn-open-filters').addEventListener('click', openFilterSheet);
+  document.getElementById('btn-close-filters').addEventListener('click', closeFilterSheet);
+  document.getElementById('btn-sheet-apply-filters').addEventListener('click', closeFilterSheet);
+  document.getElementById('btn-sheet-reset-filters').addEventListener('click', () => {
+    resetModuleFilters({ keepStatus: true });
+    renderModuleView();
+  });
+  document.getElementById('filter-controls-panel').addEventListener('click', e => {
+    if (e.target.id === 'filter-controls-panel' && e.target.classList.contains('filter-sheet-open')) {
+      closeFilterSheet();
+    }
   });
 
   // Address auto-parsing & linked city/district/landmark selects
@@ -1452,24 +1829,19 @@ function initEvents() {
     }
   });
 
-  document.getElementById('btn-module-add').addEventListener('click', () => {
-    openEntryModal({ type: state.activeModule, status: 'wish' });
-  });
-  document.getElementById('btn-module-ideas').addEventListener('click', openIdeasModal);
-
-  // Bottom navigation
-  document.querySelectorAll('.bottom-nav .nav-item[data-nav]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.nav;
-      if (target === 'home') navigateToHome();
-      else navigateToModule(target);
-    });
-  });
-
   // Entry form controls
   document.getElementById('btn-entry-cancel').addEventListener('click', closeEntryModal);
   document.getElementById('modal-entry').addEventListener('click', e => {
     if (e.target.id === 'modal-entry') closeEntryModal();
+  });
+
+  // Keep focused field visible when mobile virtual keyboard opens
+  document.getElementById('entry-form').addEventListener('focusin', e => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      scrollFieldIntoModalView(e.target);
+      setTimeout(() => scrollFieldIntoModalView(e.target), 150);
+    }
   });
 
   document.querySelectorAll('[data-form-status]').forEach(btn => {
@@ -1569,11 +1941,21 @@ function initEvents() {
   });
 
   document.getElementById('btn-export-json').addEventListener('click', exportJsonBackup);
-  document.getElementById('input-import-json').addEventListener('change', e => {
+  const fileInput = document.getElementById('input-import-json');
+  fileInput.addEventListener('change', e => {
     const file = e.target.files?.[0];
     if (file) importJsonBackup(file);
     e.target.value = '';
   });
+  const fileLabel = fileInput.closest('label');
+  if (fileLabel) {
+    fileLabel.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+  }
 
   document.getElementById('btn-settings-demo').addEventListener('click', () => {
     loadDemoData();
@@ -1605,20 +1987,22 @@ function initEvents() {
     });
   });
 
-  // Escape key closes modals
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      closeEntryModal();
-      closeSettingsModal();
-      closeIdeasModal();
-    }
-  });
+  // Global keyboard handler (Focus trap + Escape)
+  document.addEventListener('keydown', handleModalKeydown);
+
+  // VisualViewport & resize sync
+  window.addEventListener('resize', syncVisualViewport);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncVisualViewport);
+    window.visualViewport.addEventListener('scroll', syncVisualViewport);
+  }
 }
 
 /* ----- Bootstrap ----- */
 function initApp() {
   loadLocalState();
   initLocationDropdowns();
+  syncVisualViewport();
   applyTheme(state.settings.theme);
   initEvents();
   navigateToHome();
