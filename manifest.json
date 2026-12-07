@@ -1,0 +1,17 @@
+{
+  "name": "Anticipation — 生活口袋名單",
+  "short_name": "Anticipation",
+  "description": "串聯想去清單與已踩點紀錄的個人美食、咖啡廳與走走晃晃口袋地圖",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#faf6f0",
+  "theme_color": "#2d2620",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
