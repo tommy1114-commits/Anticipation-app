@@ -334,7 +334,7 @@ function pushModal(el, { focusEl = null, onClose = null, toggleClass = null } = 
     const target = focusEl && focusEl.offsetParent !== null
       ? focusEl
       : getFocusableElements(el)[0];
-    if (target) target.focus();
+    if (target) target.focus({ preventScroll: true });
   });
 }
 
@@ -364,7 +364,7 @@ function popModal(el) {
   if (entry && entry.returnFocusTo && document.contains(entry.returnFocusTo)) {
     requestAnimationFrame(() => {
       try {
-        entry.returnFocusTo.focus();
+        entry.returnFocusTo.focus({ preventScroll: true });
       } catch (_) {}
     });
   }
@@ -416,12 +416,13 @@ function scrollFieldIntoModalView(target) {
 }
 
 function syncVisualViewport() {
-  if (window.visualViewport) {
-    document.documentElement.style.setProperty('--vvh', `${window.visualViewport.height}px`);
-  } else {
-    document.documentElement.style.setProperty('--vvh', `${window.innerHeight}px`);
-  }
-  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.modal-body')) {
+  const viewport = window.visualViewport;
+  // Follow the keyboard without resizing or repositioning the layout during pinch zoom.
+  const visibleArea = viewport?.scale === 1 ? viewport : null;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--vvh', `${visibleArea?.height ?? window.innerHeight}px`);
+  rootStyle.setProperty('--vv-top', `${visibleArea?.offsetTop ?? 0}px`);
+  if (!viewport || visibleArea) {
     scrollFieldIntoModalView(document.activeElement);
   }
   // If resized to desktop while mobile filter sheet is open, close sheet cleanly
@@ -1461,8 +1462,8 @@ function handleEntrySubmit(e) {
   const name = nameInput.value.trim();
   if (!name) {
     showToast('請先輸入名稱');
-    nameInput.focus();
-    nameInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    nameInput.focus({ preventScroll: true });
+    scrollFieldIntoModalView(nameInput);
     return;
   }
 
@@ -1822,7 +1823,7 @@ function initEvents() {
     const customInput = document.getElementById('field-landmark-custom');
     if (e.target.value === CUSTOM_LANDMARK_VALUE) {
       customInput.classList.remove('hidden');
-      customInput.focus();
+      customInput.focus({ preventScroll: true });
     } else {
       customInput.value = '';
       customInput.classList.add('hidden');
@@ -1835,12 +1836,10 @@ function initEvents() {
     if (e.target.id === 'modal-entry') closeEntryModal();
   });
 
-  // Keep focused field visible when mobile virtual keyboard opens
-  document.getElementById('entry-form').addEventListener('focusin', e => {
-    const tag = e.target && e.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+  // Scroll inside the form on focus. Viewport events handle the keyboard animation.
+  document.addEventListener('focusin', e => {
+    if (e.target.matches('.modal-body :is(input, textarea, select)')) {
       scrollFieldIntoModalView(e.target);
-      setTimeout(() => scrollFieldIntoModalView(e.target), 150);
     }
   });
 
@@ -1902,7 +1901,7 @@ function initEvents() {
     group.querySelectorAll('.quick-pill').forEach(pill => {
       pill.addEventListener('click', () => {
         input.value = pill.textContent;
-        input.focus();
+        input.focus({ preventScroll: true });
       });
     });
   });

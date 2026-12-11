@@ -492,7 +492,7 @@ body.modal-open {
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--input-bg);
-  font-size: 14px;
+  font-size: var(--touch-control-font-size, 14px);
 }
 
 .search-box input:focus {
@@ -589,7 +589,8 @@ body.modal-open {
 .filter-panel-backdrop.filter-sheet-open {
   display: flex;
   position: fixed;
-  inset: 0;
+  inset: var(--vv-top, 0px) 0 auto;
+  height: var(--vvh, 100dvh);
   z-index: 55;
   background: rgba(0, 0, 0, 0.5);
   align-items: flex-end;
@@ -653,7 +654,7 @@ body.modal-open {
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--touch-control-font-size, 13.5px);
   font-weight: 600;
   cursor: pointer;
 }
@@ -1040,7 +1041,8 @@ body.theme-night .badge-active { background: rgba(251, 191, 36, 0.22); color: #f
    =================================================== */
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--vv-top, 0px) 0 auto;
+  height: var(--vvh, 100dvh);
   z-index: 60;
   background: rgba(0, 0, 0, 0.52);
   display: flex;
@@ -1092,6 +1094,7 @@ body.theme-night .badge-active { background: rgba(251, 191, 36, 0.22); color: #f
 
 .modal-body {
   padding: 16px;
+  overflow-x: hidden;
   overflow-y: auto;
   flex: 1;
   min-height: 0;
@@ -1157,20 +1160,21 @@ body.theme-night .badge-active { background: rgba(251, 191, 36, 0.22); color: #f
   color: var(--danger);
 }
 
-.form-group input[type="text"],
-.form-group input[type="url"],
-.form-group input[type="password"],
-.form-group input[type="date"],
-.form-group select,
-.form-group textarea {
+.modal-body input[type="text"],
+.modal-body input[type="url"],
+.modal-body input[type="password"],
+.modal-body input[type="date"],
+.modal-body select,
+.modal-body textarea {
   width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--input-bg);
   color: var(--text);
-  font-size: 14.5px;
+  font-size: var(--touch-control-font-size, 14.5px);
 }
 
 .form-group textarea {
@@ -1178,9 +1182,9 @@ body.theme-night .badge-active { background: rgba(251, 191, 36, 0.22); color: #f
   resize: vertical;
 }
 
-.form-group input:focus,
-.form-group select:focus,
-.form-group textarea:focus {
+.modal-body input:focus,
+.modal-body select:focus,
+.modal-body textarea:focus {
   border-color: var(--accent);
 }
 
@@ -1885,6 +1889,13 @@ body.theme-night .badge-active { background: rgba(251, 191, 36, 0.22); color: #f
 
   .toast {
     bottom: 28px;
+  }
+}
+
+/* iOS Safari may zoom on focus when a control is smaller than 16px. */
+@media (max-width: 767px), (any-pointer: coarse) {
+  :root {
+    --touch-control-font-size: 16px;
   }
 }
 
